@@ -1,0 +1,82 @@
+# ESP32 IMU 동작 인식 (TinyML)
+
+ESP32-S3 보드에 MPU6050 관성 센서(IMU)를 연결하고, 보드 위에서 직접 돌아가는 작은 신경망(TensorFlow Lite Micro)으로 **손동작 5가지(위·아래·왼쪽·오른쪽·정지)를 실시간 인식**하는 프로젝트입니다.
+인식 결과에 따라 보드의 RGB LED 색이 바뀌고, 동시에 SHT2x 온습도 센서 값을 Wi-Fi 웹 페이지로 보여줍니다.
+
+> 📷 시연 사진/영상: `docs/` 폴더에 추가 예정
+
+## 주요 기능
+
+| 기능 | 내용 |
+|---|---|
+| 동작 인식 | MPU6050 가속도·자이로 6축 데이터를 50Hz로 읽어, 50샘플(1초) 단위로 INT8 양자화 모델 추론 |
+| 결과 표시 | 클래스별 LED 색상 — up: 초록, down: 빨강, left: 파랑, right: 노랑, idle: 흐린 흰색 |
+| 온습도 모니터 | SHT2x 센서를 I2C로 읽고 CRC-8로 데이터 검증 |
+| 웹 서버 | Wi-Fi 연결 후 `http://esp32-sensor.local/` 에서 온습도 실시간 확인 (mDNS, `/data` JSON API) |
+| 시간 동기화 | NTP로 시각 동기화 (KST) |
+| 데이터 수집 도구 | 시리얼로 들어오는 IMU 데이터를 라벨별 CSV로 저장하는 GUI 프로그램 (Python/Tkinter) |
+| 모델 학습 도구 | CSV → Conv1D 모델 학습 → INT8 TFLite 변환 → 펌웨어용 C 배열 생성까지 자동화 |
+
+## 시스템 구성
+
+```
+[MPU6050] --I2C--┐                         ┌--> RGB LED (인식 결과)
+                 ├--> ESP32-S3 (FreeRTOS) --┤
+[SHT2x]  --I2C--┘    · motion_task  (추론)  └--> Wi-Fi 웹 서버 (온습도)
+                     · sht2x_task   (측정)
+                     · web_server_task
+```
+
+- 센서별로 **I2C 버스를 따로** 두고, 기능마다 FreeRTOS 태스크를 나눠 동시에 동작
+- 온습도 값은 길이 1짜리 큐를 "우편함"처럼 써서 측정 태스크와 웹 서버가 최신 값만 주고받음
+
+## 머신러닝 파이프라인
+
+1. **데이터 수집** — `tools/imu_collector.py`
+   보드가 시리얼로 보내는 `timestamp_us,ax,ay,az,gx,gy,gz` 줄을 받아 동작별 CSV로 저장 (`data/`)
+2. **학습 및 변환** — `tools/train_model.py`
+   - 1초(50샘플) 윈도우로 자르기 (stride 10)
+   - 모델: `Conv1D(8) → MaxPool → Conv1D(16) → MaxPool → Dense(16) → Dense(5, softmax)`
+   - 대표 데이터셋으로 **INT8 전체 양자화** → `main/data_model/model_data.cc` 자동 생성
+3. **보드 위 추론** — `main/motion_inference.cc`
+   TFLM 인터프리터 + 40KB 텐서 아레나, 입력 정규화·양자화 후 argmax로 클래스 결정
+
+## 폴더 구조
+
+```
+main/
+  i2c_basic_example_main.c   # 센서, 태스크, Wi-Fi/웹 서버, LED
+  motion_inference.cc/.h     # TFLite Micro 추론
+  data_model/                # 학습된 모델 (C 배열)
+  Kconfig.projbuild          # 핀, Wi-Fi 등 menuconfig 설정 항목
+tools/
+  imu_collector.py           # IMU 데이터 수집 GUI
+  train_model.py             # 모델 학습 + INT8 변환
+data/                        # 수집한 동작 데이터 (CSV)
+partitions.csv               # 16MB 플래시용 파티션 (앱 4MB)
+```
+
+## 빌드 방법
+
+ESP-IDF 환경이 필요합니다.
+
+```bash
+idf.py set-target esp32s3
+idf.py menuconfig      # Example Configuration에서 Wi-Fi SSID/비밀번호, 핀 번호 설정
+idf.py -p <PORT> flash monitor
+```
+
+모델 다시 학습하기:
+
+```bash
+pip install numpy tensorflow pyserial
+python tools/train_model.py --data data --out main/data_model
+```
+
+## 기술 스택
+
+ESP32-S3 · ESP-IDF · FreeRTOS · I2C · TensorFlow Lite Micro · Python · TensorFlow/Keras · Wi-Fi/HTTP · mDNS · NTP
+
+## 배운 점
+
+<!-- 직접 채워 주세요: 어려웠던 점, 해결 과정, 다음에 해보고 싶은 것 등 -->
