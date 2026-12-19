@@ -77,6 +77,10 @@ python tools/train_model.py --data data --out main/data_model
 
 ESP32-S3 · ESP-IDF · FreeRTOS · I2C · TensorFlow Lite Micro · Python · TensorFlow/Keras · Wi-Fi/HTTP · mDNS · NTP
 
+## 진행 방식
+
+**개인 프로젝트**로 하드웨어 연결, 펌웨어, 데이터 수집, 모델 학습·배포까지 전 과정을 진행했습니다.
+
 ## 배운 점
 
 <!-- 직접 채워 주세요: 어려웠던 점, 해결 과정, 다음에 해보고 싶은 것 등 -->
